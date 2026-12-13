@@ -85,7 +85,7 @@ const LS=(k,d)=>{try{const v=JSON.parse(localStorage.getItem('ww_'+k));return v=
 const SV=(k,v)=>{try{localStorage.setItem('ww_'+k,JSON.stringify(v))}catch(e){}};
 const ITEMS={shield:{i:'🛡️',n:'โล่',d:'กันการถูกหมาป่ากัดตาย 1 ครั้ง (ใช้แล้วหมดไป)',p:80}};
 const FX=`<img class="fx" src="fox.jpg" alt="🦊" onerror="this.replaceWith('🦊')">`;
-const CHARS=[{id:'fox',i:'🦊',n:'ฟ็อกซี่',img:'fox.jpg',d:'พาสซีพ "นักล่าโชค": ได้เหรียญจากเกมเพิ่ม 20%'},
+const CHARS=[{id:'fox',i:'🦊',n:'ฟ็อกซี่',img:'fox.jpg',d:'พาสซีพ "นักล่าโชค": ถูกโหวตออกครั้งแรกมีโอกาส 25% รอดตัว และได้เหรียญจากเกมเพิ่ม 20%'},
  {id:'wolf',i:'🐺',n:'หมาป่า'},{id:'owl',i:'🦉',n:'นกฮูก'},{id:'rabbit',i:'🐰',n:'กระต่าย'}];
 const CH=CHARS[0];
 const lvl=x=>Math.floor((1+Math.sqrt(1+x/12.5))/2);
@@ -179,7 +179,7 @@ function lobbyView(box){
 }
 const err=m=>{const e=$('#e');e.className='err';e.textContent=m};
 const name=()=>{const n=$('#nm').value.trim().slice(0,12);if(!n){err('ใส่ชื่อก่อน');return null}localStorage.setItem('ww_name',n);return n};
-const newPlayer=n=>({name:n,av:CH.i,lv:lvl(U.xp),alive:true,role:null,order:Date.now()%1e9});
+const newPlayer=n=>({name:n,ch:'fox',av:CH.i,lv:lvl(U.xp),alive:true,role:null,order:Date.now()%1e9});
 
 async function syncGear(code){
   const g=doc(db,'rooms',code,'gear',uid);
@@ -240,6 +240,11 @@ function watchSecrets(){
   }
 }
 const tick=()=>{if(RC&&S){render();engine();settle()}};
+setInterval(()=>{
+  if(!RC||!S)return;
+  const el=$('#tm');if(el&&S.ends)el.textContent=Math.max(0,Math.ceil((S.ends-Date.now())/1000))+' วิ';
+  if(host&&!busy&&['night','day'].includes(S.phase)){engine();if(S.ends&&Date.now()>S.ends)advance()}
+},1000);
 async function settle(){
   const sc=SEC[uid],mine=myRole();
   if(!sc||!mine||!U)return;
@@ -268,10 +273,10 @@ async function startGame(){
   const wolves=ps.filter((p,i)=>roles[i]=='wolf').map(p=>p.id);
   const gs={};(await getDocs(sub('gear'))).docs.forEach(d=>gs[d.id]=d.data().item);
   for(let i=0;i<n;i++){
-    await setDoc(sd('secrets',ps[i].id),{role:roles[i],mates:roles[i]=='wolf'?wolves:[],shield:gs[ps[i].id]=='shield'});
+    await setDoc(sd('secrets',ps[i].id),{role:roles[i],mates:roles[i]=='wolf'?wolves:[],shield:gs[ps[i].id]=='shield',luck:ps[i].ch=='fox'});
     await updateDoc(sd('players',ps[i].id),{role:null,alive:true});
   }
-  await updateDoc(rd(),{gid:'g'+Date.now(),phase:'night',night:1,report:'',winner:null,done:0});
+  await updateDoc(rd(),{gid:'g'+Date.now(),phase:'night',night:1,report:'',winner:null,done:0,t0:Date.now(),ends:Date.now()+45000});
 }
 async function resetGame(){
   for(const p of list()){
@@ -279,12 +284,14 @@ async function resetGame(){
     await deleteDoc(sd('secrets',p.id)).catch(()=>{});
     await deleteDoc(sd('acts',p.id)).catch(()=>{});
   }
-  await updateDoc(rd(),{gid:'x',phase:'lobby',night:0,report:'',winner:null,done:0});
+  await updateDoc(rd(),{gid:'x',phase:'lobby',night:0,report:'',winner:null,done:0,ends:0});
 }
 async function pick(t){await setDoc(sd('acts',uid),{k:key(),t})}
 async function send(){
   const el=$('#ci'),text=el.value.trim();if(!text||!P[uid])return;
-  el.value='';await addDoc(sub('chat'),{name:P[uid].name,text,ts:Date.now()});
+  const me=P[uid],inG=S&&['night','day'].includes(S.phase),w=inG&&S.phase=='night';
+  if(inG&&(!me.alive||(w&&myRole()!='wolf')))return;
+  el.value='';await addDoc(sub('chat'),{name:me.name,text,ts:Date.now(),g:S.gid,c:w?'w':'a'});
 }
 
 function engine(){
@@ -294,7 +301,7 @@ function engine(){
   const need=S.phase=='night'?al.filter(p=>roleOf(p.id)!='vil'):al;
   const done=need.filter(p=>A[p.id]&&A[p.id].k==k).length;
   if(done!=S.done){updateDoc(rd(),{done}).catch(()=>{});return}
-  if(need.length&&done==need.length)advance();
+  if(need.length&&done==need.length&&Date.now()>S.t0+(S.phase=='night'?15000:25000))advance();
 }
 const winner=al=>{const w=al.filter(p=>roleOf(p.id)=='wolf').length;return w==0?'vil':w>=al.length-w?'wolf':null};
 async function advance(){
@@ -319,14 +326,19 @@ async function advance(){
       al.forEach(p=>{const t=got(p.id);if(t&&P[t]&&P[t].alive)cnt[t]=(cnt[t]||0)+1});
       const ks=Object.keys(cnt);
       if(ks.length){const m=Math.max(...Object.values(cnt));dead=rnd(ks.filter(x=>cnt[x]==m))}
+      let lucky=null;
+      if(dead&&SEC[dead]&&SEC[dead].luck){
+        await updateDoc(sd('secrets',dead),{luck:false});
+        if(Math.random()<0.25){lucky=P[dead].name;dead=null}
+      }
       const rows=ks.map(x=>`${P[x].name} ${cnt[x]}`).join(' · ');
-      report=dead?`🗳️ วันที่ ${S.night}: ${P[dead].name} ถูกโหวตออก เขาคือ ${R[roleOf(dead)][1]} (${rows})`:`🗳️ วันที่ ${S.night}: ไม่มีใครโหวต`;
+      report=lucky?`🍀 วันที่ ${S.night}: ${lucky} ถูกโหวตออก แต่โชคช่วยให้รอดไปได้! (${rows})`:dead?`🗳️ วันที่ ${S.night}: ${P[dead].name} ถูกโหวตออก เขาคือ ${R[roleOf(dead)][1]} (${rows})`:`🗳️ วันที่ ${S.night}: ไม่มีใครโหวต`;
     }
     if(dead)await updateDoc(sd('players',dead),{alive:false,role:roleOf(dead)});
     const w=winner(al.filter(p=>p.id!=dead));
     if(w)for(const p of list())await updateDoc(sd('players',p.id),{role:roleOf(p.id)});
-    const base={report,done:0};
-    await updateDoc(rd(),w?{...base,phase:'end',winner:w}:S.phase=='night'?{...base,phase:'day'}:{...base,phase:'night',night:S.night+1});
+    const now=Date.now(),base={report,done:0,t0:now};
+    await updateDoc(rd(),w?{...base,phase:'end',winner:w,ends:0}:S.phase=='night'?{...base,phase:'day',ends:now+120000}:{...base,phase:'night',night:S.night+1,ends:now+45000});
   }catch(e){console.error(e)}finally{busy=false}
 }
 
@@ -344,6 +356,10 @@ function render(){
     return `<span class="chip${p.alive?'':' dead'}${p.id==uid?' me':''}">${esc(p.av||'')} ${esc(p.name)} <small>Lv${p.lv||1}</small>${t}</span>`}).join('')}</div>`;
   const act=$('#act');
   $('#chatbox').hidden=!me;
+  const inG=['night','day'].includes(S.phase),canT=!inG||(me&&me.alive&&(S.phase=='day'||myRole()=='wolf'));
+  $('#ci').disabled=!canT;$('#cs').disabled=!canT;
+  $('#ci').placeholder=canT?(inG&&S.phase=='night'?'🐺 แชตลับของหมาป่า':'พิมพ์ข้อความ...'):'🤫 ตอนนี้พูดไม่ได้';
+  renderChat();
   if(!me){act.innerHTML='<div class="card mu">คุณยังไม่ได้อยู่ในห้องนี้</div>';return}
   if(lobby){
     $('#stat').innerHTML='';lobbyView(act);return;
@@ -351,7 +367,7 @@ function render(){
   if(!mine){act.innerHTML='<div class="card mu">กำลังโหลดบทบาท...</div>';return}
   const rep=S.report?`<div class="card">${esc(S.report)}</div>`:'';
   const sr=SEC[uid]&&SEC[uid].seer&&SEC[uid].seer.gid==S.gid?`<div class="card">${esc(SEC[uid].seer.text)} <span class="mu">(คืนที่ ${SEC[uid].seer.night})</span></div>`:'';
-  const role=`<div class="card"><div class="big">${R[mine][0]}</div><p style="text-align:center;margin:0">คุณคือ <b>${R[mine][1]}</b>${me.alive?'':' (ตกรอบแล้ว)'}</p></div>`;
+  const role=`<div class="card"><div class="big">${R[mine][0]}</div><p style="text-align:center;margin:0">คุณคือ <b>${R[mine][1]}</b>${me.alive?'':' (ตกรอบแล้ว)'}</p>${(SEC[uid]||{}).shield?'<div class="mu" style="text-align:center">🛡️ โล่พร้อมกันหมาป่า 1 ครั้ง</div>':''}${(SEC[uid]||{}).luck?'<div class="mu" style="text-align:center">🍀 โชคจิ้งจอก: ถ้าถูกโหวตออกมีโอกาส 25% รอด</div>':''}</div>`;
   if(S.phase=='end'){
     act.innerHTML=role+rep+`<div class="card"><div class="big">${S.winner=='wolf'?'🐺':'🏆'}</div><h2 class="win" style="text-align:center">${S.winner=='wolf'?'หมาป่าชนะ!':'ชาวบ้านชนะ!'}</h2>${REW?`<p style="text-align:center">🪙 +${REW.c} · ⭐ +${REW.x} XP${REW.up?' · 🎉 เลื่อนเป็น Lv'+REW.up:''}</p>`:''}<div class="mu">${ps.map(p=>`${esc(p.name)} = ${R[p.role]?R[p.role][0]+' '+R[p.role][1]:'?'}`).join('<br>')}</div>${host?'<button class="main" id="rs">เล่นรอบใหม่</button>':'<p class="mu">รอโฮสต์เริ่มรอบใหม่</p>'}</div>`;
     if(host)$('#rs').onclick=resetGame;return;
@@ -364,13 +380,13 @@ function render(){
     else if(mine=='doc')body=chooser('🌙 เลือกคนที่จะปกป้อง',al);
     else body='<p class="mu">🌙 คุณหลับตา... รอจนถึงเช้า</p>';
   }else body=chooser('☀️ โหวตไล่ใครออก?',al.filter(p=>p.id!=uid));
-  act.innerHTML=role+rep+sr+`<div class="card"><b>${S.phase=='night'?'🌙 คืน':'☀️ วัน'}ที่ ${S.night}</b> <span class="mu">· ตอบแล้ว ${S.done||0} คน</span>${body}${host?'<button class="main" id="fc">บังคับไปต่อ (ข้ามคนที่ยังไม่เลือก)</button>':''}</div>`;
+  act.innerHTML=role+rep+sr+`<div class="card"><b>${S.phase=='night'?'🌙 คืน':'☀️ วัน'}ที่ ${S.night}</b> <span class="mu">· ตอบแล้ว ${S.done||0} คน · ⏱️ <span id="tm"></span></span>${body}${host?'<button class="main" id="fc">บังคับไปต่อ (ข้ามคนที่ยังไม่เลือก)</button>':''}</div>`;
   act.querySelectorAll('[data-pick]').forEach(b=>b.onclick=()=>pick(b.dataset.pick));
   if(host&&$('#fc'))$('#fc').onclick=advance;
 }
 function renderChat(){
-  const el=$('#log');if(!el)return;
-  el.innerHTML=chat.map(m=>`<div><b>${esc(m.name)}:</b> ${esc(m.text)}</div>`).join('');
+  const el=$('#log');if(!el||!S)return;
+  el.innerHTML=chat.filter(m=>m.g==S.gid&&(m.c!='w'||myRole()=='wolf')).map(m=>`<div>${m.c=='w'?'🐺 ':''}<b>${esc(m.name)}:</b> ${esc(m.text)}</div>`).join('');
   el.scrollTop=el.scrollHeight;
 }
 </script>
