@@ -40,7 +40,9 @@ input{width:100%;margin-bottom:8px}
 .bot{display:flex;justify-content:space-between;align-items:center;margin-top:auto;gap:12px}
 .bot .main{width:auto;min-width:150px;margin:0}
 small{font-size:12px;color:var(--mu)}
-#pk{display:grid;grid-template-columns:repeat(6,1fr);gap:6px}#pk[hidden]{display:none}
+.col{display:flex;flex-direction:column;gap:8px;flex:1;min-width:78px}.col .slot{min-height:56px;font-size:24px}
+.bar{height:8px;background:var(--bd);border-radius:9px;overflow:hidden;margin:6px 0}.bar i{display:block;height:100%;background:var(--ac)}
+#pk[hidden]{display:none}#pk button{padding:6px 12px;margin-left:6px}
 </style>
 </head>
 <body>
@@ -48,7 +50,7 @@ small{font-size:12px;color:var(--mu)}
 <script type="module">
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {getAuth,onAuthStateChanged,signInAnonymously,GoogleAuthProvider,signInWithPopup,signOut} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import {getFirestore,doc,getDoc,setDoc,updateDoc,deleteDoc,collection,addDoc,onSnapshot,query,orderBy,limit} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import {getFirestore,doc,getDoc,getDocs,increment,setDoc,updateDoc,deleteDoc,collection,addDoc,onSnapshot,query,orderBy,limit} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 // ===== ใส่ค่าจาก Firebase Console > Project settings > Your apps (Web) =====
 const firebaseConfig={
@@ -77,9 +79,21 @@ const roleOf=id=>id==uid?myRole():(SEC[id]&&SEC[id].role)||(P[id]&&P[id].role);
 const setApp=h=>{$('#app').innerHTML='<h1>🐺 เกมหมาป่าออนไลน์</h1>'+h};
 const LS=(k,d)=>{try{const v=JSON.parse(localStorage.getItem('ww_'+k));return v==null?d:v}catch(e){return d}};
 const SV=(k,v)=>{try{localStorage.setItem('ww_'+k,JSON.stringify(v))}catch(e){}};
-const AVS=['🧑‍🌾','🐺','🦊','🐱','🐸','🐼','🦉','🐯','🐵','🐰','🦁','🐻'];
+const ITEMS={shield:{i:'🛡️',n:'โล่',d:'กันการถูกหมาป่ากัดตาย 1 ครั้ง (ใช้แล้วหมดไป)',p:80}};
+const CH={i:'🦊',n:'ฟ็อกซี่',d:'พาสซีพ "นักล่าโชค": ได้เหรียญจากเกมเพิ่ม 20%'};
+const lvl=x=>Math.floor((1+Math.sqrt(1+x/12.5))/2);
+const lvInfo=x=>{const n=lvl(x),a=50*n*(n-1),b=50*n*(n+1);return{n,b,p:Math.round((x-a)/(b-a)*100)}};
+let U=null,REW=null;
+const udoc=()=>doc(db,'users',uid);
+async function loadUser(){
+  const r=await getDoc(udoc());
+  U=r.exists()?r.data():{coins:100,xp:0,games:0,wins:0,inv:{},equip:null};
+  if(!r.exists())await setDoc(udoc(),U);
+  U.inv=U.inv||{};
+  onSnapshot(udoc(),s=>{if(s.exists()){U=s.data();U.inv=U.inv||{}}});
+}
 
-onAuthStateChanged(auth,u=>{uid=u?u.uid:null;if(!u)authScreen();else if(!RC)home()});
+onAuthStateChanged(auth,u=>{uid=u?u.uid:null;if(!u)authScreen();else if(!RC)loadUser().then(home).catch(e=>setApp('<div class="card err">โหลดข้อมูลไม่ได้: '+esc(e.message)+'<br>เช็กว่าวาง Firestore rules ล่าสุดแล้ว</div>'))});
 
 function authScreen(){
   setApp(`<div class="card"><h2>เข้าสู่ระบบ</h2>
@@ -90,44 +104,60 @@ function authScreen(){
   $('#an').onclick=()=>signInAnonymously(auth).catch(e=>$('#e').textContent=e.message);
 }
 function home(){
-  const nm=localStorage.getItem('ww_name')||'',av=LS('av','🧑‍🌾'),st=LS('st',{g:0,w:0}),coin=LS('coin',100);
+  const nm=localStorage.getItem('ww_name')||'',L=lvInfo(U.xp);
   setApp(`<div class="lob">
   <div class="top">
     <button id="shop">🛒 ร้านค้า</button>
-    <div class="pill">🪙 <b>${coin}</b><button id="plus">+</button></div>
+    <div class="pill">🪙 <b>${U.coins}</b><button id="plus">+</button></div>
     <div class="row rc"><input id="rc" maxlength="4" value="${esc(location.hash.slice(1).toUpperCase())}" placeholder="รหัสห้อง"><button id="jn">🔍</button></div>
   </div>
   <div class="mid">
-    <div class="slot" id="avb"><span>${av}</span><small>ตัวละคร +</small></div>
-    <div class="card prof"><div class="big">${av}</div><input id="nm" maxlength="12" value="${esc(nm)}" placeholder="ชื่อผู้เล่น" style="text-align:center"><div class="mu">เล่น ${st.g} รอบ · ชนะ ${st.w}</div></div>
+    <div class="col"><div class="slot" id="avb"><span>${CH.i}</span><small>${CH.n}</small></div>
+    <button class="slot" id="eqb"><span>${U.equip?ITEMS[U.equip].i:'+'}</span><small>อุปกรณ์</small></button></div>
+    <div class="card prof"><div class="big">${CH.i}</div><input id="nm" maxlength="12" value="${esc(nm)}" placeholder="ชื่อผู้เล่น" style="text-align:center">
+      <div class="mu">Lv ${L.n} · XP ${U.xp}/${L.b}</div><div class="bar"><i style="width:${L.p}%"></i></div>
+      <div class="mu">เล่น ${U.games||0} รอบ · ชนะ ${U.wins||0}</div></div>
     ${'<button class="slot inv"><span>+</span><small>เชิญเพื่อน</small></button>'.repeat(3)}
   </div>
-  <div id="pk" hidden></div><p class="mu" id="e"></p>
+  <div id="pk" class="card" hidden></div><p class="mu" id="e"></p>
   <div class="bot"><button id="pass">🎟️ Pass</button><button class="main" id="mk">เริ่ม</button></div>
   <div style="text-align:center"><a href="#" id="so" class="mu">ออกจากระบบ</a></div></div>`);
   const keep=()=>{const n=$('#nm').value.trim().slice(0,12);if(n)localStorage.setItem('ww_name',n)};
-  const soon=m=>()=>{const e=$('#e');e.className='mu';e.textContent=m};
+  const note=m=>{const e=$('#e');e.className='mu';e.textContent=m};
+  const panel=h=>{const pk=$('#pk');pk.hidden=false;pk.innerHTML=h;return pk};
   $('#mk').onclick=createRoom;$('#jn').onclick=joinRoom;
   document.querySelectorAll('.inv').forEach(b=>b.onclick=createRoom);
   $('#so').onclick=e=>{e.preventDefault();signOut(auth)};
-  $('#shop').onclick=soon('🛒 ร้านค้ายังไม่เปิด เร็วๆ นี้');
-  $('#plus').onclick=soon('🪙 ระบบเติมเหรียญยังไม่เปิด');
-  $('#pass').onclick=soon('🎟️ Pass ยังไม่เปิด');
-  $('#avb').onclick=()=>{const pk=$('#pk');pk.hidden=!pk.hidden;
-    pk.innerHTML=AVS.map(a=>`<button data-a="${a}">${a}</button>`).join('');
-    pk.querySelectorAll('button').forEach(b=>b.onclick=()=>{keep();SV('av',b.dataset.a);home()})};
+  $('#plus').onclick=()=>note('🪙 ระบบเติมเหรียญยังไม่เปิด (ได้เหรียญจากการเล่นจบเกม)');
+  $('#pass').onclick=()=>note('🎟️ Pass ยังไม่เปิด');
+  $('#avb').onclick=()=>note(CH.i+' '+CH.n+' · '+CH.d);
+  $('#eqb').onclick=()=>{
+    const pk=panel('<b>🎒 อุปกรณ์</b>'+Object.keys(ITEMS).map(k=>{const t=ITEMS[k],n=U.inv[k]||0;
+      return `<p>${t.i} ${t.n} ×${n}<br><span class="mu">${t.d}</span><br><button data-eq="${k}" ${!n&&U.equip!=k?'disabled':''}>${U.equip==k?'ถอด':'ใส่'}</button></p>`}).join(''));
+    pk.querySelectorAll('[data-eq]').forEach(b=>b.onclick=async()=>{keep();await updateDoc(udoc(),{equip:U.equip==b.dataset.eq?null:b.dataset.eq});U.equip=U.equip==b.dataset.eq?null:b.dataset.eq;home()});
+  };
+  $('#shop').onclick=()=>{
+    const pk=panel('<b>🛒 ร้านค้า</b>'+Object.keys(ITEMS).map(k=>{const t=ITEMS[k];
+      return `<p>${t.i} ${t.n} (มี ${U.inv[k]||0})<br><span class="mu">${t.d}</span><br><button data-buy="${k}" ${U.coins<t.p?'disabled':''}>ซื้อ 🪙${t.p}</button></p>`}).join(''));
+    pk.querySelectorAll('[data-buy]').forEach(b=>b.onclick=async()=>{const k=b.dataset.buy,t=ITEMS[k];if(U.coins<t.p)return;keep();
+      await updateDoc(udoc(),{coins:increment(-t.p),['inv.'+k]:increment(1)});U.coins-=t.p;U.inv[k]=(U.inv[k]||0)+1;home();$('#shop').click()});
+  };
 }
 const err=m=>{const e=$('#e');e.className='err';e.textContent=m};
 const name=()=>{const n=$('#nm').value.trim().slice(0,12);if(!n){err('ใส่ชื่อก่อน');return null}localStorage.setItem('ww_name',n);return n};
-const newPlayer=n=>({name:n,av:LS('av','🧑‍🌾'),alive:true,role:null,order:Date.now()%1e9});
+const newPlayer=n=>({name:n,av:CH.i,lv:lvl(U.xp),alive:true,role:null,order:Date.now()%1e9});
 
+async function syncGear(code){
+  const g=doc(db,'rooms',code,'gear',uid);
+  if(U.equip&&(U.inv[U.equip]||0)>0)await setDoc(g,{item:U.equip});else await deleteDoc(g).catch(()=>{});
+}
 async function createRoom(){
   const n=name();if(!n)return;
   const code=Array.from({length:4},()=>'ABCDEFGHJKMNPQRSTUVWXYZ'[Math.floor(Math.random()*23)]).join('');
   try{
     await setDoc(doc(db,'rooms',code),{host:uid,phase:'lobby',night:0,gid:'x',report:'',winner:null,done:0});
     await setDoc(doc(db,'rooms',code,'players',uid),newPlayer(n));
-    openRoom(code);
+    await syncGear(code);openRoom(code);
   }catch(e){err(e.message)}
 }
 async function joinRoom(){
@@ -141,7 +171,7 @@ async function joinRoom(){
       if(r.data().phase!='lobby')return err('เกมเริ่มไปแล้ว');
       await setDoc(pr,newPlayer(n));
     }
-    openRoom(code);
+    await syncGear(code);openRoom(code);
   }catch(e){err(e.message)}
 }
 
@@ -174,7 +204,25 @@ function watchSecrets(){
     ssubs.push(onSnapshot(sd('acts',uid),s=>{A=s.exists()?{[uid]:s.data()}:{};tick()}));
   }
 }
-const tick=()=>{if(RC&&S){render();engine()}};
+const tick=()=>{if(RC&&S){render();engine();settle()}};
+async function settle(){
+  const sc=SEC[uid],mine=myRole();
+  if(!sc||!mine||!U)return;
+  if(sc.broke&&LS('sb','')!=S.gid){
+    SV('sb',S.gid);
+    const last=(U.inv.shield||0)<=1;
+    await updateDoc(udoc(),last?{'inv.shield':increment(-1),equip:null}:{'inv.shield':increment(-1)});
+    if(last)await deleteDoc(sd('gear',uid)).catch(()=>{});
+  }
+  if(S.phase=='end'&&LS('last','')!=S.gid){
+    SV('last',S.gid);
+    const win=(mine=='wolf')==(S.winner=='wolf');
+    const c=Math.round((win?50:20)*1.2),x=win?40:15,before=lvl(U.xp);
+    REW={c,x,win,up:lvl(U.xp+x)>before?lvl(U.xp+x):0};
+    await updateDoc(udoc(),{coins:increment(c),xp:increment(x),games:increment(1),wins:increment(win?1:0)});
+    render();
+  }
+}
 
 async function startGame(){
   const ps=list(),n=ps.length;if(n<4)return;
@@ -183,8 +231,9 @@ async function startGame(){
   while(roles.length<n)roles.push('vil');
   roles.sort(()=>Math.random()-.5);
   const wolves=ps.filter((p,i)=>roles[i]=='wolf').map(p=>p.id);
+  const gs={};(await getDocs(sub('gear'))).docs.forEach(d=>gs[d.id]=d.data().item);
   for(let i=0;i<n;i++){
-    await setDoc(sd('secrets',ps[i].id),{role:roles[i],mates:roles[i]=='wolf'?wolves:[]});
+    await setDoc(sd('secrets',ps[i].id),{role:roles[i],mates:roles[i]=='wolf'?wolves:[],shield:gs[ps[i].id]=='shield'});
     await updateDoc(sd('players',ps[i].id),{role:null,alive:true});
   }
   await updateDoc(rd(),{gid:'g'+Date.now(),phase:'night',night:1,report:'',winner:null,done:0});
@@ -225,11 +274,12 @@ async function advance(){
       const tg=ks.length?rnd(ks.filter(x=>cnt[x]==m)):null;
       const dc=al.find(p=>roleOf(p.id)=='doc'),pr=dc?got(dc.id):null;
       dead=tg&&tg!=pr?tg:null;
+      let sh=false;if(dead&&SEC[dead]&&SEC[dead].shield){await updateDoc(sd('secrets',dead),{shield:false,broke:true});dead=null;sh=true}
       for(const s of al.filter(p=>roleOf(p.id)=='seer')){
         const t=got(s.id);
         if(t&&P[t])await updateDoc(sd('secrets',s.id),{seer:{gid:S.gid,night:S.night,text:`🔮 ${P[t].name} ${roleOf(t)=='wolf'?'คือหมาป่า!':'ไม่ใช่หมาป่า'}`}});
       }
-      report=dead?`☠️ คืนที่ ${S.night}: ${P[dead].name} ถูกหมาป่ากัดตาย`:`🌅 คืนที่ ${S.night}: ไม่มีใครตาย`;
+      report=dead?`☠️ คืนที่ ${S.night}: ${P[dead].name} ถูกหมาป่ากัดตาย`:`🌅 คืนที่ ${S.night}: ไม่มีใครตาย${sh?' 🛡️ (มีคนรอดจากการกัดด้วยโล่)':''}`;
     }else{
       al.forEach(p=>{const t=got(p.id);if(t&&P[t]&&P[t].alive)cnt[t]=(cnt[t]||0)+1});
       const ks=Object.keys(cnt);
@@ -256,7 +306,7 @@ function render(){
   $('#stat').innerHTML=`<div class="chips">${ps.map(p=>{
     let t='';
     if(!lobby){const r=p.id==uid?mine:(!p.alive||S.phase=='end')?p.role:mates.includes(p.id)?'wolf':null;if(r)t=' · '+R[r][1]}
-    return `<span class="chip${p.alive?'':' dead'}${p.id==uid?' me':''}">${esc(p.av||'')} ${esc(p.name)}${t}</span>`}).join('')}</div>`;
+    return `<span class="chip${p.alive?'':' dead'}${p.id==uid?' me':''}">${esc(p.av||'')} ${esc(p.name)} <small>Lv${p.lv||1}</small>${t}</span>`}).join('')}</div>`;
   const act=$('#act');
   $('#chatbox').hidden=!me;
   if(!me){act.innerHTML='<div class="card mu">คุณยังไม่ได้อยู่ในห้องนี้</div>';return}
@@ -271,8 +321,7 @@ function render(){
   const sr=SEC[uid]&&SEC[uid].seer&&SEC[uid].seer.gid==S.gid?`<div class="card">${esc(SEC[uid].seer.text)} <span class="mu">(คืนที่ ${SEC[uid].seer.night})</span></div>`:'';
   const role=`<div class="card"><div class="big">${R[mine][0]}</div><p style="text-align:center;margin:0">คุณคือ <b>${R[mine][1]}</b>${me.alive?'':' (ตกรอบแล้ว)'}</p></div>`;
   if(S.phase=='end'){
-    if(LS('last','')!=S.gid){SV('last',S.gid);const t=LS('st',{g:0,w:0});t.g++;if((mine=='wolf')==(S.winner=='wolf'))t.w++;SV('st',t)}
-    act.innerHTML=role+rep+`<div class="card"><div class="big">${S.winner=='wolf'?'🐺':'🏆'}</div><h2 class="win" style="text-align:center">${S.winner=='wolf'?'หมาป่าชนะ!':'ชาวบ้านชนะ!'}</h2><div class="mu">${ps.map(p=>`${esc(p.name)} = ${R[p.role]?R[p.role][0]+' '+R[p.role][1]:'?'}`).join('<br>')}</div>${host?'<button class="main" id="rs">เล่นรอบใหม่</button>':'<p class="mu">รอโฮสต์เริ่มรอบใหม่</p>'}</div>`;
+    act.innerHTML=role+rep+`<div class="card"><div class="big">${S.winner=='wolf'?'🐺':'🏆'}</div><h2 class="win" style="text-align:center">${S.winner=='wolf'?'หมาป่าชนะ!':'ชาวบ้านชนะ!'}</h2>${REW?`<p style="text-align:center">🪙 +${REW.c} · ⭐ +${REW.x} XP${REW.up?' · 🎉 เลื่อนเป็น Lv'+REW.up:''}</p>`:''}<div class="mu">${ps.map(p=>`${esc(p.name)} = ${R[p.role]?R[p.role][0]+' '+R[p.role][1]:'?'}`).join('<br>')}</div>${host?'<button class="main" id="rs">เล่นรอบใหม่</button>':'<p class="mu">รอโฮสต์เริ่มรอบใหม่</p>'}</div>`;
     if(host)$('#rs').onclick=resetGame;return;
   }
   const al=ps.filter(p=>p.alive);let body='';
