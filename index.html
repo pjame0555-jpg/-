@@ -103,45 +103,66 @@ function authScreen(){
   $('#g').onclick=()=>signInWithPopup(auth,new GoogleAuthProvider()).catch(e=>$('#e').textContent=e.message);
   $('#an').onclick=()=>signInAnonymously(auth).catch(e=>$('#e').textContent=e.message);
 }
-function home(){
-  const nm=localStorage.getItem('ww_name')||'',L=lvInfo(U.xp);
-  setApp(`<div class="lob">
+let PNL=null;
+const home=()=>lobbyView(null);
+function lobbyView(box){
+  const inRoom=!!box,L=lvInfo(U.xp),nm=localStorage.getItem('ww_name')||'';
+  const me=inRoom?P[uid]:null,others=inRoom?list().filter(p=>p.id!=uid):[],n=inRoom?list().length:0;
+  const slots=others.map(p=>`<div class="slot full"><div class="big">${esc(p.av||CH.i)}</div><small>${esc(p.name)}${p.id==S.host?' 👑':''}<br>Lv${p.lv||1}</small></div>`).join('')+
+    '<button class="slot inv"><span>+</span><small>เชิญเพื่อน</small></button>'.repeat(others.length<3?3-others.length:1);
+  const html=`<div class="lob">
   <div class="top">
     <button id="shop">🛒 ร้านค้า</button>
     <div class="pill">🪙 <b>${U.coins}</b><button id="plus">+</button></div>
-    <div class="row rc"><input id="rc" maxlength="4" value="${esc(location.hash.slice(1).toUpperCase())}" placeholder="รหัสห้อง"><button id="jn">🔍</button></div>
+    ${inRoom?`<div class="row rc"><input readonly value="${RC}"><button id="cp">📋</button></div>`:
+    `<div class="row rc"><input id="rc" maxlength="4" value="${esc(location.hash.slice(1).toUpperCase())}" placeholder="รหัสห้อง"><button id="jn">🔍</button></div>`}
   </div>
   <div class="mid">
     <div class="col"><div class="slot" id="avb"><span>${CH.i}</span><small>${CH.n}</small></div>
     <button class="slot" id="eqb"><span>${U.equip?ITEMS[U.equip].i:'+'}</span><small>อุปกรณ์</small></button></div>
-    <div class="card prof"><div class="big">${CH.i}</div><input id="nm" maxlength="12" value="${esc(nm)}" placeholder="ชื่อผู้เล่น" style="text-align:center">
+    <div class="card prof"><div class="big">${CH.i}</div>
+      ${inRoom?`<b>${esc(me?me.name:nm)} ${S.host==uid?'👑':''}</b>`:`<input id="nm" maxlength="12" value="${esc(nm)}" placeholder="ชื่อผู้เล่น" style="text-align:center">`}
       <div class="mu">Lv ${L.n} · XP ${U.xp}/${L.b}</div><div class="bar"><i style="width:${L.p}%"></i></div>
       <div class="mu">เล่น ${U.games||0} รอบ · ชนะ ${U.wins||0}</div></div>
-    ${'<button class="slot inv"><span>+</span><small>เชิญเพื่อน</small></button>'.repeat(3)}
+    ${slots}
   </div>
-  <div id="pk" class="card" hidden></div><p class="mu" id="e"></p>
-  <div class="bot"><button id="pass">🎟️ Pass</button><button class="main" id="mk">เริ่ม</button></div>
-  <div style="text-align:center"><a href="#" id="so" class="mu">ออกจากระบบ</a></div></div>`);
-  const keep=()=>{const n=$('#nm').value.trim().slice(0,12);if(n)localStorage.setItem('ww_name',n)};
+  <div id="pk" class="card" hidden></div><p class="mu" id="e">${inRoom?(n<4?'ต้องมีอย่างน้อย 4 คนถึงเริ่มได้ แตะ + เพื่อคัดลอกลิงก์เชิญ':'พร้อมแล้ว!'):''}</p>
+  <div class="bot"><button id="pass">🎟️ Pass</button>${inRoom?(host?`<button class="main" id="st" ${n<4?'disabled':''}>เริ่ม (${n})</button>`:'<button class="main" disabled>รอโฮสต์กดเริ่ม...</button>'):'<button class="main" id="mk">เริ่ม</button>'}</div>
+  ${inRoom?'':'<div style="text-align:center"><a href="#" id="so" class="mu">ออกจากระบบ</a></div>'}</div>`;
+  if(box)box.innerHTML=html;else setApp(html);
+  const keep=()=>{const x=$('#nm');if(x){const v=x.value.trim().slice(0,12);if(v)localStorage.setItem('ww_name',v)}};
   const note=m=>{const e=$('#e');e.className='mu';e.textContent=m};
-  const panel=h=>{const pk=$('#pk');pk.hidden=false;pk.innerHTML=h;return pk};
-  $('#mk').onclick=createRoom;$('#jn').onclick=joinRoom;
-  document.querySelectorAll('.inv').forEach(b=>b.onclick=createRoom);
-  $('#so').onclick=e=>{e.preventDefault();signOut(auth)};
+  const redo=()=>lobbyView(inRoom?$('#act'):null);
+  const show=k=>{
+    PNL=k;const pk=$('#pk');if(!k){pk.hidden=true;return}
+    pk.hidden=false;
+    if(k=='eq'){
+      pk.innerHTML='<b>🎒 อุปกรณ์</b>'+Object.keys(ITEMS).map(q=>{const t=ITEMS[q],c=U.inv[q]||0;
+        return `<p>${t.i} ${t.n} ×${c}<br><span class="mu">${t.d}</span><br><button data-eq="${q}" ${!c&&U.equip!=q?'disabled':''}>${U.equip==q?'ถอด':'ใส่'}</button></p>`}).join('');
+      pk.querySelectorAll('[data-eq]').forEach(b=>b.onclick=async()=>{keep();const v=U.equip==b.dataset.eq?null:b.dataset.eq;
+        await updateDoc(udoc(),{equip:v});U.equip=v;if(RC)await syncGear(RC);redo()});
+    }else{
+      pk.innerHTML='<b>🛒 ร้านค้า</b>'+Object.keys(ITEMS).map(q=>{const t=ITEMS[q];
+        return `<p>${t.i} ${t.n} (มี ${U.inv[q]||0})<br><span class="mu">${t.d}</span><br><button data-buy="${q}" ${U.coins<t.p?'disabled':''}>ซื้อ 🪙${t.p}</button></p>`}).join('');
+      pk.querySelectorAll('[data-buy]').forEach(b=>b.onclick=async()=>{const q=b.dataset.buy,t=ITEMS[q];if(U.coins<t.p)return;keep();
+        await updateDoc(udoc(),{coins:increment(-t.p),['inv.'+q]:increment(1)});U.coins-=t.p;U.inv[q]=(U.inv[q]||0)+1;redo()});
+    }
+  };
+  if(PNL)show(PNL);
+  $('#shop').onclick=()=>show(PNL=='shop'?null:'shop');
+  $('#eqb').onclick=()=>show(PNL=='eq'?null:'eq');
   $('#plus').onclick=()=>note('🪙 ระบบเติมเหรียญยังไม่เปิด (ได้เหรียญจากการเล่นจบเกม)');
   $('#pass').onclick=()=>note('🎟️ Pass ยังไม่เปิด');
   $('#avb').onclick=()=>note(CH.i+' '+CH.n+' · '+CH.d);
-  $('#eqb').onclick=()=>{
-    const pk=panel('<b>🎒 อุปกรณ์</b>'+Object.keys(ITEMS).map(k=>{const t=ITEMS[k],n=U.inv[k]||0;
-      return `<p>${t.i} ${t.n} ×${n}<br><span class="mu">${t.d}</span><br><button data-eq="${k}" ${!n&&U.equip!=k?'disabled':''}>${U.equip==k?'ถอด':'ใส่'}</button></p>`}).join(''));
-    pk.querySelectorAll('[data-eq]').forEach(b=>b.onclick=async()=>{keep();await updateDoc(udoc(),{equip:U.equip==b.dataset.eq?null:b.dataset.eq});U.equip=U.equip==b.dataset.eq?null:b.dataset.eq;home()});
-  };
-  $('#shop').onclick=()=>{
-    const pk=panel('<b>🛒 ร้านค้า</b>'+Object.keys(ITEMS).map(k=>{const t=ITEMS[k];
-      return `<p>${t.i} ${t.n} (มี ${U.inv[k]||0})<br><span class="mu">${t.d}</span><br><button data-buy="${k}" ${U.coins<t.p?'disabled':''}>ซื้อ 🪙${t.p}</button></p>`}).join(''));
-    pk.querySelectorAll('[data-buy]').forEach(b=>b.onclick=async()=>{const k=b.dataset.buy,t=ITEMS[k];if(U.coins<t.p)return;keep();
-      await updateDoc(udoc(),{coins:increment(-t.p),['inv.'+k]:increment(1)});U.coins-=t.p;U.inv[k]=(U.inv[k]||0)+1;home();$('#shop').click()});
-  };
+  const cpy=()=>{navigator.clipboard&&navigator.clipboard.writeText(location.href);note('คัดลอกลิงก์เชิญแล้ว ✓ ส่งให้เพื่อนได้เลย')};
+  if(inRoom){
+    $('#cp').onclick=cpy;document.querySelectorAll('.inv').forEach(b=>b.onclick=cpy);
+    if(host&&$('#st'))$('#st').onclick=startGame;
+  }else{
+    $('#mk').onclick=createRoom;$('#jn').onclick=joinRoom;
+    document.querySelectorAll('.inv').forEach(b=>b.onclick=createRoom);
+    $('#so').onclick=e=>{e.preventDefault();signOut(auth)};
+  }
 }
 const err=m=>{const e=$('#e');e.className='err';e.textContent=m};
 const name=()=>{const n=$('#nm').value.trim().slice(0,12);if(!n){err('ใส่ชื่อก่อน');return null}localStorage.setItem('ww_name',n);return n};
@@ -158,6 +179,7 @@ async function createRoom(){
     await setDoc(doc(db,'rooms',code),{host:uid,phase:'lobby',night:0,gid:'x',report:'',winner:null,done:0});
     await setDoc(doc(db,'rooms',code,'players',uid),newPlayer(n));
     await syncGear(code);openRoom(code);
+    try{await navigator.clipboard.writeText(location.href)}catch(e){}
   }catch(e){err(e.message)}
 }
 async function joinRoom(){
@@ -311,10 +333,7 @@ function render(){
   $('#chatbox').hidden=!me;
   if(!me){act.innerHTML='<div class="card mu">คุณยังไม่ได้อยู่ในห้องนี้</div>';return}
   if(lobby){
-    const slots=ps.map(p=>`<div class="slot full"><div class="big">${esc(p.av||'🙂')}</div><small>${esc(p.name)}${p.id==S.host?' 👑':''}</small></div>`).join('');
-    act.innerHTML=`<div class="card"><h2>ห้อง ${RC} · ${ps.length} คน</h2><div class="slots">${slots}<button class="slot" id="inv"><span>+</span><small>เชิญเพื่อน</small></button></div><p class="mu">ต้องมีอย่างน้อย 4 คน</p>${host?`<div class="bot"><span></span><button class="main" id="st" ${ps.length<4?'disabled':''}>เริ่ม</button></div>`:'<p class="mu">รอโฮสต์กดเริ่มเกม...</p>'}</div>`;
-    $('#inv').onclick=()=>{navigator.clipboard&&navigator.clipboard.writeText(location.href);$('#inv small').textContent='คัดลอกลิงก์แล้ว ✓'};
-    if(host&&$('#st'))$('#st').onclick=startGame;return;
+    $('#stat').innerHTML='';lobbyView(act);return;
   }
   if(!mine){act.innerHTML='<div class="card mu">กำลังโหลดบทบาท...</div>';return}
   const rep=S.report?`<div class="card">${esc(S.report)}</div>`:'';
