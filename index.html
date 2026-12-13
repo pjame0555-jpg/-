@@ -134,7 +134,7 @@ function lobbyView(box){
     ${slots}
   </div>
   <div id="pk" class="card" hidden></div><p class="mu" id="e">${inRoom?(n<4?'ต้องมีอย่างน้อย 4 คนถึงเริ่มได้ แตะ + เพื่อคัดลอกลิงก์เชิญ':'พร้อมแล้ว!'):''}</p>
-  <div class="bot"><button id="pass">🎟️ Pass</button>${inRoom?(host?`<button class="main" id="st" ${n<4?'disabled':''}>เริ่ม (${n})</button>`:'<button class="main" disabled>รอโฮสต์กดเริ่ม...</button>'):'<button class="main" id="mk">เริ่ม</button>'}</div>
+  <div class="bot"><button id="pass">🎟️ Pass</button>${inRoom?(host?`<button class="main" id="st">เริ่ม (${n})</button>`:'<button class="main" disabled>รอโฮสต์กดเริ่ม...</button>'):'<button class="main" id="mk">เริ่ม</button>'}</div>
   ${inRoom?'':'<div style="text-align:center"><a href="#" id="so" class="mu">ออกจากระบบ</a></div>'}</div>`;
   if(box)box.innerHTML=html;else setApp(html);
   const keep=()=>{const x=$('#nm');if(x){const v=x.value.trim().slice(0,12);if(v)localStorage.setItem('ww_name',v)}};
@@ -264,19 +264,27 @@ async function settle(){
   }
 }
 
+let starting=false;
 async function startGame(){
-  const ps=list(),n=ps.length;if(n<4)return;
-  const roles=Array(Math.max(1,Math.round(n/4))).fill('wolf');
-  if(n>=5)roles.push('seer');if(n>=6)roles.push('doc');
-  while(roles.length<n)roles.push('vil');
-  roles.sort(()=>Math.random()-.5);
-  const wolves=ps.filter((p,i)=>roles[i]=='wolf').map(p=>p.id);
-  const gs={};(await getDocs(sub('gear'))).docs.forEach(d=>gs[d.id]=d.data().item);
-  for(let i=0;i<n;i++){
-    await setDoc(sd('secrets',ps[i].id),{role:roles[i],mates:roles[i]=='wolf'?wolves:[],shield:gs[ps[i].id]=='shield',luck:ps[i].ch=='fox'});
-    await updateDoc(sd('players',ps[i].id),{role:null,alive:true});
-  }
-  await updateDoc(rd(),{gid:'g'+Date.now(),phase:'night',night:1,report:'',winner:null,done:0,t0:Date.now(),ends:Date.now()+45000});
+  const msg=m=>{const e=$('#e');if(e){e.className='err';e.textContent=m}};
+  const ps=list(),n=ps.length;
+  if(n<4)return msg(`ต้องมีอย่างน้อย 4 คนถึงเริ่มได้ (ตอนนี้ ${n} คน) ส่งลิงก์เชิญเพื่อนก่อนนะ`);
+  if(starting)return;starting=true;msg('กำลังเริ่มเกม...');
+  try{
+    const roles=Array(Math.max(1,Math.round(n/4))).fill('wolf');
+    if(n>=5)roles.push('seer');if(n>=6)roles.push('doc');
+    while(roles.length<n)roles.push('vil');
+    roles.sort(()=>Math.random()-.5);
+    const wolves=ps.filter((p,i)=>roles[i]=='wolf').map(p=>p.id);
+    const gs={};
+    try{(await getDocs(sub('gear'))).docs.forEach(d=>gs[d.id]=d.data().item)}catch(e){console.warn('gear',e)}
+    for(let i=0;i<n;i++){
+      await setDoc(sd('secrets',ps[i].id),{role:roles[i],mates:roles[i]=='wolf'?wolves:[],shield:gs[ps[i].id]=='shield',luck:ps[i].ch=='fox'});
+      await updateDoc(sd('players',ps[i].id),{role:null,alive:true});
+    }
+    await updateDoc(rd(),{gid:'g'+Date.now(),phase:'night',night:1,report:'',winner:null,done:0,t0:Date.now(),ends:Date.now()+45000});
+  }catch(e){console.error(e);msg('เริ่มเกมไม่ได้: '+e.message+' (เช็กว่าวาง Firestore rules ล่าสุดแล้ว)')}
+  finally{starting=false}
 }
 async function resetGame(){
   for(const p of list()){
