@@ -42,7 +42,11 @@ input{width:100%;margin-bottom:8px}
 small{font-size:12px;color:var(--mu)}
 .col{display:flex;flex-direction:column;gap:8px;flex:1;min-width:78px}.col .slot{min-height:56px;font-size:24px}
 .bar{height:8px;background:var(--bd);border-radius:9px;overflow:hidden;margin:6px 0}.bar i{display:block;height:100%;background:var(--ac)}
-#pk[hidden]{display:none}#pk button{padding:6px 12px;margin-left:6px}
+#pk[hidden]{display:none}
+.chs{display:grid;grid-template-columns:repeat(auto-fill,minmax(88px,1fr));gap:8px;margin-top:8px}
+.cc{padding:8px;text-align:center;border:2px solid var(--bd);border-radius:12px;background:var(--card);font-size:13px;margin:0!important}
+.cc.off{filter:grayscale(1);opacity:.5}.cc.sel{border-color:var(--ac)}.cc .fx{width:56px}.cc .em{font-size:44px;display:block;line-height:64px}
+.fx{width:48px;aspect-ratio:9/16;height:auto;border-radius:10px;object-fit:cover;display:block;margin:0 auto}.prof .fx{width:96px}#pk button{padding:6px 12px;margin-left:6px}
 </style>
 </head>
 <body>
@@ -80,7 +84,10 @@ const setApp=h=>{$('#app').innerHTML='<h1>🐺 เกมหมาป่าออ
 const LS=(k,d)=>{try{const v=JSON.parse(localStorage.getItem('ww_'+k));return v==null?d:v}catch(e){return d}};
 const SV=(k,v)=>{try{localStorage.setItem('ww_'+k,JSON.stringify(v))}catch(e){}};
 const ITEMS={shield:{i:'🛡️',n:'โล่',d:'กันการถูกหมาป่ากัดตาย 1 ครั้ง (ใช้แล้วหมดไป)',p:80}};
-const CH={i:'🦊',n:'ฟ็อกซี่',d:'พาสซีพ "นักล่าโชค": ได้เหรียญจากเกมเพิ่ม 20%'};
+const FX=`<img class="fx" src="fox.jpg" alt="🦊" onerror="this.replaceWith('🦊')">`;
+const CHARS=[{id:'fox',i:'🦊',n:'ฟ็อกซี่',img:'fox.jpg',d:'พาสซีพ "นักล่าโชค": ได้เหรียญจากเกมเพิ่ม 20%'},
+ {id:'wolf',i:'🐺',n:'หมาป่า'},{id:'owl',i:'🦉',n:'นกฮูก'},{id:'rabbit',i:'🐰',n:'กระต่าย'}];
+const CH=CHARS[0];
 const lvl=x=>Math.floor((1+Math.sqrt(1+x/12.5))/2);
 const lvInfo=x=>{const n=lvl(x),a=50*n*(n-1),b=50*n*(n+1);return{n,b,p:Math.round((x-a)/(b-a)*100)}};
 let U=null,REW=null;
@@ -108,7 +115,7 @@ const home=()=>lobbyView(null);
 function lobbyView(box){
   const inRoom=!!box,L=lvInfo(U.xp),nm=localStorage.getItem('ww_name')||'';
   const me=inRoom?P[uid]:null,others=inRoom?list().filter(p=>p.id!=uid):[],n=inRoom?list().length:0;
-  const slots=others.map(p=>`<div class="slot full"><div class="big">${esc(p.av||CH.i)}</div><small>${esc(p.name)}${p.id==S.host?' 👑':''}<br>Lv${p.lv||1}</small></div>`).join('')+
+  const slots=others.map(p=>`<div class="slot full"><div class="big">${p.av==CH.i?FX:esc(p.av||CH.i)}</div><small>${esc(p.name)}${p.id==S.host?' 👑':''}<br>Lv${p.lv||1}</small></div>`).join('')+
     '<button class="slot inv"><span>+</span><small>เชิญเพื่อน</small></button>'.repeat(others.length<3?3-others.length:1);
   const html=`<div class="lob">
   <div class="top">
@@ -118,9 +125,9 @@ function lobbyView(box){
     `<div class="row rc"><input id="rc" maxlength="4" value="${esc(location.hash.slice(1).toUpperCase())}" placeholder="รหัสห้อง"><button id="jn">🔍</button></div>`}
   </div>
   <div class="mid">
-    <div class="col"><div class="slot" id="avb"><span>${CH.i}</span><small>${CH.n}</small></div>
+    <div class="col"><div class="slot" id="avb"><span>${FX}</span><small>${CH.n}</small></div>
     <button class="slot" id="eqb"><span>${U.equip?ITEMS[U.equip].i:'+'}</span><small>อุปกรณ์</small></button></div>
-    <div class="card prof"><div class="big">${CH.i}</div>
+    <div class="card prof"><div class="big">${FX}</div>
       ${inRoom?`<b>${esc(me?me.name:nm)} ${S.host==uid?'👑':''}</b>`:`<input id="nm" maxlength="12" value="${esc(nm)}" placeholder="ชื่อผู้เล่น" style="text-align:center">`}
       <div class="mu">Lv ${L.n} · XP ${U.xp}/${L.b}</div><div class="bar"><i style="width:${L.p}%"></i></div>
       <div class="mu">เล่น ${U.games||0} รอบ · ชนะ ${U.wins||0}</div></div>
@@ -141,6 +148,12 @@ function lobbyView(box){
         return `<p>${t.i} ${t.n} ×${c}<br><span class="mu">${t.d}</span><br><button data-eq="${q}" ${!c&&U.equip!=q?'disabled':''}>${U.equip==q?'ถอด':'ใส่'}</button></p>`}).join('');
       pk.querySelectorAll('[data-eq]').forEach(b=>b.onclick=async()=>{keep();const v=U.equip==b.dataset.eq?null:b.dataset.eq;
         await updateDoc(udoc(),{equip:v});U.equip=v;if(RC)await syncGear(RC);redo()});
+    }else if(k=='ch'){
+      const cur=U.char||'fox';
+      pk.innerHTML='<b>🧑‍🎤 เลือกตัวละคร</b><div class="chs">'+CHARS.map(c=>{const ok=!!c.img;
+        return `<button class="cc ${ok?'':'off'} ${ok&&cur==c.id?'sel':''}" data-ch="${c.id}" ${ok?'':'disabled'}>${ok?FX:`<span class="em">${c.i}</span>`}<b>${c.n}</b><br><span class="mu">${ok?(cur==c.id?'✓ ใช้อยู่':'เลือก'):'เร็วๆ นี้'}</span></button>`}).join('')+'</div>'+
+        `<p class="mu">${CH.i} ${CH.n} · ${CH.d}</p>`;
+      pk.querySelectorAll('[data-ch]').forEach(b=>b.onclick=async()=>{await updateDoc(udoc(),{char:b.dataset.ch});U.char=b.dataset.ch;redo()});
     }else{
       pk.innerHTML='<b>🛒 ร้านค้า</b>'+Object.keys(ITEMS).map(q=>{const t=ITEMS[q];
         return `<p>${t.i} ${t.n} (มี ${U.inv[q]||0})<br><span class="mu">${t.d}</span><br><button data-buy="${q}" ${U.coins<t.p?'disabled':''}>ซื้อ 🪙${t.p}</button></p>`}).join('');
@@ -153,7 +166,7 @@ function lobbyView(box){
   $('#eqb').onclick=()=>show(PNL=='eq'?null:'eq');
   $('#plus').onclick=()=>note('🪙 ระบบเติมเหรียญยังไม่เปิด (ได้เหรียญจากการเล่นจบเกม)');
   $('#pass').onclick=()=>note('🎟️ Pass ยังไม่เปิด');
-  $('#avb').onclick=()=>note(CH.i+' '+CH.n+' · '+CH.d);
+  $('#avb').onclick=()=>show(PNL=='ch'?null:'ch');
   const cpy=()=>{navigator.clipboard&&navigator.clipboard.writeText(location.href);note('คัดลอกลิงก์เชิญแล้ว ✓ ส่งให้เพื่อนได้เลย')};
   if(inRoom){
     $('#cp').onclick=cpy;document.querySelectorAll('.inv').forEach(b=>b.onclick=cpy);
