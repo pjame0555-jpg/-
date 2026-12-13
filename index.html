@@ -226,7 +226,7 @@ function openRoom(code){
     if(first||h!=host){first=false;host=h;watchSecrets()}
     tick();
   }));
-  subs.push(onSnapshot(sub('players'),q=>{P={};q.docs.forEach(d=>P[d.id]=d.data());tick()}));
+  subs.push(onSnapshot(sub('players'),q=>{P={};q.docs.forEach(d=>P[d.id]={id:d.id,...d.data()});tick()}));
   subs.push(onSnapshot(query(sub('chat'),orderBy('ts','desc'),limit(40)),q=>{chat=q.docs.map(d=>d.data()).reverse();renderChat()}));
 }
 function watchSecrets(){
